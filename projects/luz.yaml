@@ -1,0 +1,31 @@
+# luz, the course calendar: github.com/michael-attias123/luz (a mirror of the organisation's GitLab, which is the source).
+# Its Cloudflare side (access from outside the network): luz's infra/cloudflare and worker/ (README, "גישה מבחוץ").
+repo: michael-attias123/luz
+vault:
+  roles:
+    # infra.yml apply / drift and worker.yml deploy, on main
+    - role: main
+      ref: refs/heads/main
+    # infra.yml plans on a branch push: the repo is a mirror, so there are no pull requests
+    - role: branch
+      ref: "refs/heads/*"
+  # What scripts/seed.sh fills and the bootstrap check expects, per path under kv/luz/.
+  secrets:
+    providers:
+      - cloudflare_api_token      # Cloudflare Tunnel: Edit, Workers Scripts: Edit
+      - cloudflare_account_id
+      - github_mirror_token       # the fine-grained PAT GitLab's push mirror uses (Contents RW on luz only)
+      - vpc_service_id            # the Workers VPC Service of the tunnel (created once, README step 8)
+    app:
+      - workers_subdomain         # luz.<this>.workers.dev
+      - allowed_emails            # who may sign in from outside, comma separated
+      - google_client_id          # the Google OAuth client of the sign-in in the Worker (worker/src/auth.js)
+      - google_client_secret
+      - session_secret            # signs the session cookie: 32+ random characters (openssl rand -hex 32)
+    state:
+      - passphrase                # state and plan encryption
+      - s3_access_key             # the platform's state bucket (OCI Object Storage, S3 API)
+      - s3_secret_key
+      - bucket
+      - namespace
+      - region
