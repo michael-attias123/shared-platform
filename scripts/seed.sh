@@ -53,7 +53,10 @@ chmod 700 "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 
 # The YAML, as JSON. tofu reads YAML without another tool; console prints the JSON as an HCL string.
-spec="$(cd "$WORK" && printf 'jsonencode(yamldecode(file("%s")))\n' "$SPEC_FILE" | tofu console 2>/dev/null | jq -r 'fromjson | tojson')" ||
+# On Windows (Git Bash) tofu is a native program: give it C:/... rather than /c/...
+TOFU_SPEC_FILE="$SPEC_FILE"
+if have cygpath; then TOFU_SPEC_FILE="$(cygpath -m "$SPEC_FILE")"; fi
+spec="$(cd "$WORK" && printf 'jsonencode(yamldecode(file("%s")))\n' "$TOFU_SPEC_FILE" | tofu console 2>/dev/null | jq -r 'fromjson | tojson')" ||
   die "cannot read $SPEC_FILE"
 jq -e '.vault.secrets | type == "object"' <<<"$spec" >/dev/null || die "$SPEC_FILE has no vault.secrets"
 
