@@ -7,6 +7,8 @@ crash.log
 
 # Secrets never live in this repo (they're in ~/.config/platform and ~/.config/qops)
 *.pem
+# Placeholder text standing in for key files in the oci-spaces tests (not keys).
+!stacks/oci-spaces/tests/keys/*.pem
 !stacks/vault-config/clusters/*.pub.pem
 *.key
 .env
