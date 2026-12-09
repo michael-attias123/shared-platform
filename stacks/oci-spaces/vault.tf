@@ -14,9 +14,10 @@ resource "vault_kv_secret_v2" "facts" {
     region              = var.region
     tenancy_ocid        = var.tenancy_ocid
     compartment_ocid    = oci_identity_compartment.space[each.key].id
-    vcn_ocid            = oci_core_vcn.space[each.key].id
-    vcn_cidr            = each.value.vcn_cidr
+    vcn_ocid            = local.platform_vcn_id
+    vcn_cidr            = local.platform_vcn_cidr
     subnet_ocid         = oci_core_subnet.public[each.key].id
+    subnet_cidr         = each.value.subnet_cidr
     availability_domain = local.availability_domain
     bastion_ocid        = oci_bastion_bastion.space[each.key].id
     shape               = each.value.shape

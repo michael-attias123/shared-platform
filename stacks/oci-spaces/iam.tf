@@ -1,8 +1,9 @@
 # Two API-key-only users per space, each in its own group:
 #   <name>-ci       the project's main-branch CI: creates and changes the VM, its volumes, NSGs and public IP.
-#                   It can use the platform's network (attach VNICs) but not change its VCN, subnet or routes.
+#                   It can use its subnet (attach VNICs) but not create or change subnets, routes or gateways.
+#                   Its NSGs sit on Vault's VCN, which takes "use vcns" there: attach only, no changes to the VCN.
 #   <name>-ci-read  branch plans: reads the compartment, changes nothing.
-# The policies sit on the tenancy and name the compartment by OCID, so renaming it can't widen them.
+# The policies sit on the tenancy and name compartments by OCID, so renaming one can't widen them.
 
 locals {
   ci_users = merge([
@@ -17,14 +18,21 @@ locals {
           "manage network-security-groups in compartment id %s",
           "use virtual-network-family in compartment id %s",
         ]
+        platform_statements = ["use vcns in compartment id %s"]
       }
       "${name}-ci-read" = {
-        project    = name
-        kind       = "oci_read"
-        statements = ["read all-resources in compartment id %s"]
+        project             = name
+        kind                = "oci_read"
+        statements          = ["read all-resources in compartment id %s"]
+        platform_statements = []
       }
     }
   ]...)
+}
+
+# OCI wants an email for every user (identity domains). The admin's own, tagged: you+luz-ci@example.com.
+data "oci_identity_user" "admin" {
+  user_id = var.admin_user_ocid
 }
 
 resource "oci_identity_user" "ci" {
@@ -33,7 +41,15 @@ resource "oci_identity_user" "ci" {
   compartment_id = var.tenancy_ocid
   name           = each.key
   description    = "CI of ${each.value.project} (${each.value.kind}): API key only, scoped to compartment ${each.value.project}"
+  email          = replace(data.oci_identity_user.admin.email, "@", "+${each.key}@")
   freeform_tags  = local.tags
+
+  lifecycle {
+    precondition {
+      condition     = strcontains(coalesce(data.oci_identity_user.admin.email, "none"), "@")
+      error_message = "The admin user (admin_user_ocid) has no email to tag for the CI users."
+    }
+  }
 }
 
 # An API key and nothing else: no console password, auth tokens, S3 keys or SMTP credentials.
@@ -70,10 +86,10 @@ resource "oci_identity_policy" "ci" {
   compartment_id = var.tenancy_ocid
   name           = each.key
   description    = "What ${each.key} may do, only in compartment ${each.value.project}"
-  statements = [
-    for s in each.value.statements :
-    "Allow group ${oci_identity_group.ci[each.key].name} to ${format(s, oci_identity_compartment.space[each.value.project].id)}"
-  ]
+  statements = concat(
+    [for s in each.value.statements : "Allow group ${oci_identity_group.ci[each.key].name} to ${format(s, oci_identity_compartment.space[each.value.project].id)}"],
+    [for s in each.value.platform_statements : "Allow group ${oci_identity_group.ci[each.key].name} to ${format(s, local.platform_compartment_id)}"],
+  )
   freeform_tags = local.tags
 }
 

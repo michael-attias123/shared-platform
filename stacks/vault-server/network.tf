@@ -1,4 +1,4 @@
-# One public subnet. Inbound: 443 from anywhere (only when expose_public), 22 only from inside the VCN
+# One public subnet. Inbound: 443 from anywhere (only when expose_public), 22 only from Vault's subnet
 # (the OCI Bastion's private endpoint). Nothing else.
 
 resource "oci_core_vcn" "platform" {
@@ -49,10 +49,11 @@ resource "oci_core_security_list" "vault" {
     protocol    = "all"
   }
 
-  # SSH only from inside the VCN: that's the OCI Bastion's private endpoint. Never from the internet.
+  # SSH only from Vault's own subnet: that's where the OCI Bastion's private endpoint is. Never from the
+  # internet, and not from the rest of the VCN, which holds projects' subnets too (stacks/oci-spaces).
   ingress_security_rules {
-    description = "SSH from OCI Bastion (inside the VCN)"
-    source      = var.vcn_cidr
+    description = "SSH from OCI Bastion (Vault's subnet only)"
+    source      = cidrsubnet(var.vcn_cidr, 8, 1)
     protocol    = "6"
     tcp_options {
       min = 22
