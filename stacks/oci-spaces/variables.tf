@@ -1,4 +1,4 @@
-# scripts/tofu.sh sets region, tenancy_ocid and oci_profile from ~/.oci/config, state_passphrase from the local
+# scripts/tofu.sh sets region, tenancy_ocid, admin_user_ocid and oci_profile from ~/.oci/config, state_passphrase from the local
 # state env file, and key_dir. Nothing here is committed with a value.
 
 variable "region" {
@@ -43,8 +43,28 @@ variable "availability_domain" {
   default     = null
 }
 
-variable "platform_vcn_cidr" {
-  description = "The Vault VCN's range (stacks/vault-server): a project's VCN must not overlap it."
+variable "platform_compartment" {
+  description = "The compartment of Vault's VCN (stacks/vault-server): every space's subnet goes in that VCN."
   type        = string
-  default     = "10.30.0.0/16"
+  default     = "platform"
+}
+
+variable "admin_user_ocid" {
+  description = <<-EOT
+    The admin running this (from ~/.oci/config). OCI needs an email for every user: each CI user gets the admin's
+    address with +<user> added (you+luz-ci@...), read at plan time so it never sits in the repo.
+  EOT
+  type        = string
+}
+
+variable "platform_network" {
+  description = "Vault's network, given instead of looked up (tests). Default (null): found by name in var.platform_compartment."
+  type = object({
+    compartment_id    = string
+    vcn_id            = string
+    vcn_cidr          = string
+    igw_id            = string
+    vault_subnet_cidr = string
+  })
+  default = null
 }

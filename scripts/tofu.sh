@@ -99,7 +99,8 @@ load_stack() {
       # Tenancy IAM (OCI admin profile) plus the Vault handoff (your admin token).
       export TF_VAR_region="$QOPS_OCI_REGION" TF_VAR_oci_profile="$OCI_CLI_PROFILE"
       TF_VAR_tenancy_ocid="$(oci_cfg tenancy)"
-      export TF_VAR_tenancy_ocid
+      TF_VAR_admin_user_ocid="$(oci_cfg user)"
+      export TF_VAR_tenancy_ocid TF_VAR_admin_user_ocid
       # tofu is a native program on Windows (Git Bash): give it C:/... rather than /c/...
       TF_VAR_key_dir="$PLATFORM_CONFIG_DIR/oci-keys"
       if have cygpath; then TF_VAR_key_dir="$(cygpath -m "$TF_VAR_key_dir")"; fi

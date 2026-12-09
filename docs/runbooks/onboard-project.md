@@ -30,7 +30,7 @@ vault:
   generate:                               # optional: keys seed.sh creates (64 random hex characters, no newline)
     database: [password]
 oci:                                      # optional: an OCI space (stacks/oci-spaces, see "4. An OCI space")
-  vcn_cidr: 10.31.0.0/16
+  subnet_cidr: 10.30.2.0/24          # a /24 inside Vault's VCN (10.30.0.0/16), not 10.30.1.0/24 (Vault's)
   shape: VM.Standard.E2.1.Micro
   boot_volume_gb: 47
 ```
@@ -110,19 +110,21 @@ creates, per project:
 - compartment `<project>` under the tenancy root (the tenancy's $1 budget covers it), with a quota that allows
   only the declared Always Free shape (one core) and `boot_volume_gb` of block storage. A1 is refused: QuantumOps
   holds the whole A1 allowance;
-- its own VCN and public subnet (outbound only; no route to Vault's VCN) and an OCI Bastion on it;
+- a public subnet of Vault's VCN, in its own compartment with its own route table and an outbound-only security
+  list (the region allows two VCNs, both taken), and an OCI Bastion on it. Vault takes SSH only from its own
+  subnet, so a space reaches nothing of Vault's but the public 443;
 - two API-key-only users: `<project>-ci` manages instances, volumes, NSGs and public IPs in the compartment;
   `<project>-ci-read` reads it (give that one to branch or PR plans);
-- in Vault: `kv/<project>/platform/oci` (compartment, subnet, VCN, AD, region, shape, Bastion, both users' OCIDs
+- in Vault: `kv/<project>/platform/oci` (compartment, subnet and its range, VCN, AD, region, shape, Bastion, both users' OCIDs
   and fingerprints), `.../oci_ci` and `.../oci_read` (`private_key`, written write-only: never in state).
 
 From the laptop, as the OCI tenancy admin and the Vault admin:
 ```bash
 make oci-keys PROJECT=myapp            # key pairs in ~/.config/platform/oci-keys (ARGS=--rotate for new ones)
 make vault-login
-make plan STACK=oci-spaces             # review: one compartment, quota, network, Bastion, 2 users, 3 Vault secrets
+make plan STACK=oci-spaces             # review: one compartment, quota, subnet, Bastion, 2 users, 3 Vault secrets
 make apply STACK=oci-spaces
 ```
 The project's VM: no secrets in cloud-init `user_data` (the read-only user can read instance metadata); it fetches
-them at boot with its AppRole. Open 443 and SSH from the VCN range (Bastion) with the project's own NSGs, and
+them at boot with its AppRole. Open 443 and SSH from `subnet_cidr` (Bastion) with the project's own NSGs, and
 enable the Bastion agent plugin, like [`stacks/vault-server`](../../stacks/vault-server/).

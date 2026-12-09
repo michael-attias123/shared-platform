@@ -30,9 +30,9 @@ run "closed_until_initialized" {
   assert {
     condition = alltrue([
       for r in oci_core_security_list.vault.ingress_security_rules :
-      r.source == "10.30.0.0/16" && one(r.tcp_options).min == 22
+      r.source == "10.30.1.0/24" && one(r.tcp_options).min == 22
     ])
-    error_message = "Before init, the only inbound rule is SSH from inside the VCN (Bastion)."
+    error_message = "Before init, the only inbound rule is SSH from Vault's subnet (Bastion)."
   }
   assert {
     condition     = length(oci_core_default_security_list.default.ingress_security_rules) == 0

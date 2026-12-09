@@ -39,10 +39,10 @@ vault:
   # Keys seed.sh creates itself when missing: 32 random bytes as 64 hex characters, no trailing newline.
   generate:
     app: [sync_secret]
-# The OCI space stacks/oci-spaces creates (laptop apply): compartment "luz" with Always Free quotas, its own VCN and
-# public subnet, an OCI Bastion, and the CI users luz-ci (manages the compartment) and luz-ci-read (reads it).
+# The OCI space stacks/oci-spaces creates (laptop apply): compartment "luz" with Always Free quotas, a subnet of Vault's VCN
+# (the region allows two VCNs, both taken), an OCI Bastion, and the CI users luz-ci (manages the compartment) and luz-ci-read (reads it).
 # Facts and keys go to kv/luz/platform/{oci,oci_ci,oci_read}. luz's infra/oci creates the VM, its NSGs and IP.
 oci:
-  vcn_cidr: 10.31.0.0/16
+  subnet_cidr: 10.30.2.0/24        # inside Vault's VCN (10.30.0.0/16), next to Vault's 10.30.1.0/24
   shape: VM.Standard.E2.1.Micro     # the tenancy's second micro (Vault has the first); A1 belongs to QuantumOps
   boot_volume_gb: 47                # QuantumOps 100 + Vault 50 + luz 47 = 197 of the free 200 GB

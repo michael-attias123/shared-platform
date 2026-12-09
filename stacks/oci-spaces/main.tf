@@ -3,7 +3,7 @@
 #
 #   compartment <name>          child of the tenancy root, so the tenancy's $1 budget covers it
 #   quota <name>-always-free    no compute but the declared Always Free shape, block storage capped
-#   network                     its own VCN + public subnet, no route to Vault's VCN (network.tf)
+#   network                     a subnet of Vault's VCN in its own compartment, inbound closed (network.tf)
 #   bastion                     OCI Bastion on that subnet: admin shells without SSH on the internet
 #   CI users                    <name>-ci manages the compartment, <name>-ci-read reads it (iam.tf)
 #   Vault                       facts in kv/<name>/platform/oci, private keys in .../oci_ci and .../oci_read (vault.tf)
@@ -20,7 +20,7 @@ locals {
   # Normalized: every key present.
   spaces = {
     for name, p in local.projects : name => {
-      vcn_cidr       = p.oci.vcn_cidr
+      subnet_cidr    = p.oci.subnet_cidr
       shape          = try(p.oci.shape, "VM.Standard.E2.1.Micro")
       boot_volume_gb = try(p.oci.boot_volume_gb, 47)
       # DNS labels: letters and digits only, 15 at most.
@@ -60,9 +60,27 @@ check "space_declarations" {
   assert {
     condition = alltrue([
       for n, s in local.spaces :
-      !(cidrcontains(s.vcn_cidr, cidrhost(var.platform_vcn_cidr, 0)) || cidrcontains(var.platform_vcn_cidr, cidrhost(s.vcn_cidr, 0)))
+      cidrcontains(local.platform_vcn_cidr, cidrhost(s.subnet_cidr, 0)) && cidrcontains(local.platform_vcn_cidr, cidrhost(s.subnet_cidr, -1))
     ])
-    error_message = "projects/*.yaml: oci.vcn_cidr must not overlap Vault's VCN (${var.platform_vcn_cidr})."
+    error_message = "projects/*.yaml: oci.subnet_cidr must be inside Vault's VCN (${local.platform_vcn_cidr})."
+  }
+  assert {
+    condition     = !anytrue([for n, s in local.spaces : local.cidrs_overlap[n][local.vault_subnet_cidr]])
+    error_message = "projects/*.yaml: oci.subnet_cidr must not overlap Vault's subnet (${local.vault_subnet_cidr})."
+  }
+  assert {
+    condition     = !anytrue(flatten([for a, s in local.spaces : [for b, t in local.spaces : a != b && local.cidrs_overlap[a][t.subnet_cidr]]]))
+    error_message = "projects/*.yaml: two spaces' oci.subnet_cidr overlap."
+  }
+}
+
+locals {
+  # Per space, against Vault's subnet and every other space's: do the ranges share an address?
+  cidrs_overlap = {
+    for n, s in local.spaces : n => {
+      for c in distinct(concat([local.vault_subnet_cidr], [for t in values(local.spaces) : t.subnet_cidr])) :
+      c => cidrcontains(s.subnet_cidr, cidrhost(c, 0)) || cidrcontains(c, cidrhost(s.subnet_cidr, 0))
+    }
   }
 }
 
@@ -97,7 +115,7 @@ resource "oci_limits_quota" "always_free" {
 }
 
 # Admin shell without opening SSH to the internet: short-lived OCI Bastion sessions (free). The project's VM
-# enables the Bastion agent plugin and allows TCP 22 from the VCN's range only.
+# enables the Bastion agent plugin and allows TCP 22 from its subnet only (the Bastion's endpoint is there).
 resource "oci_bastion_bastion" "space" {
   for_each = local.spaces
 
