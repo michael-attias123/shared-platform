@@ -141,3 +141,38 @@ run "platform_ci_roles" {
     error_message = "A plan reads every auth mount's tuning, which Vault only shows with sudo."
   }
 }
+
+run "narrow_read_lists" {
+  command = apply
+
+  assert {
+    condition     = module.project["luz"].github_role_details["luz-michael-attias123-luz-branch"].token_policies == toset(["luz-michael-attias123-luz-branch-read"])
+    error_message = "A role with a read list gets only that list's policy, not luz-read."
+  }
+  assert {
+    condition = alltrue([
+      for p in ["kv/data/luz/state\"", "kv/data/luz/platform/oci\"", "kv/data/luz/platform/oci_read\""] :
+      strcontains(module.project["luz"].policies["luz-michael-attias123-luz-branch-read"], p)
+    ])
+    error_message = "The branch role reads state and the read-only OCI facts and key."
+  }
+  assert {
+    condition = !anytrue([
+      for p in ["kv/data/luz/app", "kv/data/luz/providers", "kv/data/luz/platform/oci_ci", "kv/data/luz/*"] :
+      strcontains(module.project["luz"].policies["luz-michael-attias123-luz-branch-read"], p)
+    ])
+    error_message = "The branch role never reads app secrets, provider tokens or the write-capable OCI key."
+  }
+  assert {
+    condition     = contains(module.project["luz"].github_role_details["luz-michael-attias123-luz-main"].token_policies, "luz-read")
+    error_message = "A role without a read list keeps all of kv/luz/*."
+  }
+  assert {
+    condition     = toset(module.project["luz"].approle_policies) == toset(["luz-approle-read"]) && strcontains(module.project["luz"].policies["luz-approle-read"], "kv/data/luz/app\"") && !strcontains(module.project["luz"].policies["luz-approle-read"], "providers")
+    error_message = "The luz VM's AppRole reads only kv/luz/app."
+  }
+  assert {
+    condition     = contains(module.project["house-manager"].github_role_details["house-manager-michael-attias123-house-manager-pr"].token_policies, "house-manager-read")
+    error_message = "Projects without read lists are unchanged."
+  }
+}

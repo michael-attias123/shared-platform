@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run OpenTofu for a stack with credentials from local files (never from the repo).
-#   Usage: STACK=oci-foundation|vault-server|vault-config|github tofu.sh plan | apply | check | output | <tofu cmd> [args]
+#   Usage: STACK=oci-foundation|vault-server|oci-spaces|vault-config|github tofu.sh plan | apply | check | output | <tofu cmd> [args]
 #
 #   plan   save a plan to review; nothing changes yet
 #   apply  apply the saved plan (and only that plan)
@@ -14,7 +14,7 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-STACKS=(oci-foundation vault-server vault-config github)
+STACKS=(oci-foundation vault-server oci-spaces vault-config github)
 STACK_NAME="${STACK:-vault-server}"
 STACK_DIR="$REPO_ROOT/stacks/$STACK_NAME"
 PLAN_FILE="$STACK_DIR/.terraform/platform.tfplan"
@@ -68,6 +68,15 @@ endpoints = { s3 = "https://$QOPS_OCI_NAMESPACE.compat.objectstorage.$QOPS_OCI_R
 EOF
 }
 
+load_vault_token() {
+  export VAULT_ADDR="${VAULT_ADDR:-$(vault_addr_from_settings)}"
+  if [[ -z "${VAULT_TOKEN:-}" ]]; then
+    [[ -s "$HOME/.vault-token" ]] || die "no Vault token. Run: make vault-login"
+    VAULT_TOKEN="$(cat "$HOME/.vault-token")"
+    export VAULT_TOKEN
+  fi
+}
+
 load_stack() {
   case "$STACK_NAME" in
     oci-foundation)
@@ -86,13 +95,19 @@ load_stack() {
       TF_VAR_ssh_public_key="$(cat "$SSH_PUB")"
       export TF_VAR_tenancy_ocid TF_VAR_ssh_public_key
       ;;
+    oci-spaces)
+      # Tenancy IAM (OCI admin profile) plus the Vault handoff (your admin token).
+      export TF_VAR_region="$QOPS_OCI_REGION" TF_VAR_oci_profile="$OCI_CLI_PROFILE"
+      TF_VAR_tenancy_ocid="$(oci_cfg tenancy)"
+      export TF_VAR_tenancy_ocid
+      # tofu is a native program on Windows (Git Bash): give it C:/... rather than /c/...
+      TF_VAR_key_dir="$PLATFORM_CONFIG_DIR/oci-keys"
+      if have cygpath; then TF_VAR_key_dir="$(cygpath -m "$TF_VAR_key_dir")"; fi
+      export TF_VAR_key_dir
+      load_vault_token
+      ;;
     vault-config)
-      export VAULT_ADDR="${VAULT_ADDR:-$(vault_addr_from_settings)}"
-      if [[ -z "${VAULT_TOKEN:-}" ]]; then
-        [[ -s "$HOME/.vault-token" ]] || die "no Vault token. Run: make vault-login"
-        VAULT_TOKEN="$(cat "$HOME/.vault-token")"
-        export VAULT_TOKEN
-      fi
+      load_vault_token
       ;;
     github)
       [[ -n "${GITHUB_TOKEN:-}" ]] || GITHUB_TOKEN="$(github_token)" || die "no GitHub token. Run: gh auth login"
