@@ -18,6 +18,7 @@ locals {
       kubernetes         = try(p.vault.kubernetes, [])
       shared_credentials = try(p.vault.shared_credentials, [])
       approle            = try(p.vault.approle, false)
+      approle_read       = try(p.vault.approle_read, null)
     }
   }
 }
@@ -41,12 +42,14 @@ module "project" {
   name               = each.key
   shared_credentials = each.value.shared_credentials
   approle            = each.value.approle
+  approle_read       = each.value.approle_read
   github = [
     for r in each.value.roles : {
       repository = each.value.repo
       ref        = try(r.ref, null)
       role       = try(r.role, null)
       write      = try(r.write, [])
+      read       = try(r.read, null)
     }
   ]
   kubernetes = [

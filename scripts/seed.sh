@@ -6,8 +6,9 @@
 # _platform -> kv/platform/<path>. Its vault.secrets lists the keys per path. For each key, in order:
 #   1. already in Vault        kept as it is (never overwritten; change a value with vault kv patch)
 #   2. --from-sops FILE        that key of the decrypted SOPS file (house-manager's infra/secrets.enc.yaml)
-#   3. --from-env FILE         vault.from_env.<path>.<key> names a variable in FILE (KEY=VALUE lines)
-#   4. otherwise               a hidden prompt; type @/path/to/file to read a file, or nothing to skip
+#   3. vault.generate.<path>   lists the key: 32 random bytes as 64 hex characters (openssl), no newline
+#   4. --from-env FILE         vault.from_env.<path>.<key> names a variable in FILE (KEY=VALUE lines)
+#   5. otherwise               a hidden prompt; type @/path/to/file to read a file, or nothing to skip
 # --check reads only, and lists what is present and what is missing.
 #
 # Values never reach the command line, the terminal or the repo: they go through files in
@@ -101,6 +102,11 @@ for path in $(jq -r '.vault.secrets | keys[]' <<<"$spec"); do
     if jq -e --arg k "$key" '(.[$k] // "") != ""' "$WORK/sops.json" >/dev/null; then
       jq -j --arg k "$key" '.[$k] | tostring' "$WORK/sops.json" >"$WORK/value"
       source_name="sops"
+    elif jq -e --arg p "$path" --arg k "$key" '(.vault.generate[$p] // []) | index($k) != null' <<<"$spec" >/dev/null; then
+      need openssl
+      openssl rand -hex 32 | tr -d '\r\n' >"$WORK/value"
+      [[ -s "$WORK/value" ]] || die "openssl could not generate $key"
+      source_name="generated"
     else
       envname="$(jq -r --arg p "$path" --arg k "$key" '.vault.from_env[$p][$k] // empty' <<<"$spec")"
       if [[ -n "$envname" ]] && value="$(env_value "$envname")" && [[ -n "$value" ]]; then
@@ -112,6 +118,7 @@ for path in $(jq -r '.vault.secrets | keys[]' <<<"$spec"); do
         if { printf '  value for kv/%s %s (hidden; @file reads a file; empty skips): ' "$kv" "$key" >/dev/tty; } 2>/dev/null; then
           IFS= read -rs value </dev/tty || value=""
           printf '\n' >/dev/tty
+          value="${value%$'\r'}" # a Windows terminal can end the line with CR
         fi
         if [[ "$value" == @* ]]; then
           [[ -f "${value#@}" ]] || die "no file ${value#@}"

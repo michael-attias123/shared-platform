@@ -19,12 +19,20 @@ vault:
       write: [generated]                  # optional: kv/myapp/generated is writable by this role
     - role: pr
       ref: "refs/pull/*"                  # a glob: any pull request of the repo
+      read: [state]                       # optional: only these sub-paths of kv/myapp/ (default: all of it)
   kubernetes:                             # needs stacks/vault-config/clusters/<cluster>.pub.pem
     - { cluster: mycluster, namespace: external-secrets, service_account: external-secrets }
   approle: true                           # VMs and scripts
+  approle_read: [app]                     # optional: the AppRole reads only these sub-paths (default: all)
   shared_credentials: [supabase]          # kv/shared/supabase (listed in projects/_shared.yaml)
   secrets:                                # what `make vault-seed` fills and the bootstrap checks expect
     database: [url, password]
+  generate:                               # optional: keys seed.sh creates (64 random hex characters, no newline)
+    database: [password]
+oci:                                      # optional: an OCI space (stacks/oci-spaces, see "4. An OCI space")
+  vcn_cidr: 10.31.0.0/16
+  shape: VM.Standard.E2.1.Micro
+  boot_volume_gb: 47
 ```
 After the merge, the vault-config stack applies it: `make plan/apply STACK=vault-config` from the laptop
 until SP4 moves that to CI. A file can't grant a role to another account's repo or to an unknown cluster:
@@ -94,3 +102,27 @@ set -a; . ./approle-myapp.env; set +a
 export VAULT_TOKEN="$(vault write -field=token auth/approle/login role_id="$VAULT_ROLE_ID" secret_id="$VAULT_SECRET_ID")"
 vault kv get -field=password kv/myapp/database
 ```
+
+## 4. An OCI space
+A project that runs something on OCI declares `oci:` (see above). The platform creates the space; the project
+fills it from its own repo (docs/ROADMAP.md, ownership rule 2). [`stacks/oci-spaces`](../../stacks/oci-spaces/)
+creates, per project:
+- compartment `<project>` under the tenancy root (the tenancy's $1 budget covers it), with a quota that allows
+  only the declared Always Free shape (one core) and `boot_volume_gb` of block storage. A1 is refused: QuantumOps
+  holds the whole A1 allowance;
+- its own VCN and public subnet (outbound only; no route to Vault's VCN) and an OCI Bastion on it;
+- two API-key-only users: `<project>-ci` manages instances, volumes, NSGs and public IPs in the compartment;
+  `<project>-ci-read` reads it (give that one to branch or PR plans);
+- in Vault: `kv/<project>/platform/oci` (compartment, subnet, VCN, AD, region, shape, Bastion, both users' OCIDs
+  and fingerprints), `.../oci_ci` and `.../oci_read` (`private_key`, written write-only: never in state).
+
+From the laptop, as the OCI tenancy admin and the Vault admin:
+```bash
+make oci-keys PROJECT=myapp            # key pairs in ~/.config/platform/oci-keys (ARGS=--rotate for new ones)
+make vault-login
+make plan STACK=oci-spaces             # review: one compartment, quota, network, Bastion, 2 users, 3 Vault secrets
+make apply STACK=oci-spaces
+```
+The project's VM: no secrets in cloud-init `user_data` (the read-only user can read instance metadata); it fetches
+them at boot with its AppRole. Open 443 and SSH from the VCN range (Bastion) with the project's own NSGs, and
+enable the Bastion agent plugin, like [`stacks/vault-server`](../../stacks/vault-server/).

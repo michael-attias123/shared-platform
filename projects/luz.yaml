@@ -1,27 +1,34 @@
 # luz, the course calendar: github.com/michael-attias123/luz (a mirror of the organisation's GitLab, which is the source).
-# Its Cloudflare side (access from outside the network): luz's infra/cloudflare and worker/ (README, "גישה מבחוץ").
+# Outside access: a read-only replica on OCI (luz's infra/oci, in the space under `oci:` below), fed by luz-sync.
+# The Cloudflare tunnel and Worker are gone (luz MR 30); their old values in kv/luz are deleted by hand once
+# luz no longer reads them.
 repo: michael-attias123/luz
 vault:
   roles:
-    # infra.yml apply / drift and worker.yml deploy, on main
+    # infra.yml apply / drift on main: reads all of kv/luz/.
     - role: main
       ref: refs/heads/main
-    # infra.yml plans on a branch push: the repo is a mirror, so there are no pull requests
+    # infra.yml plans on a branch push (the repo is a mirror, so there are no pull requests). Anyone who can push
+    # a branch gets this role, so it reads only the state backend and the read-only OCI key: no app secrets and
+    # no write-capable tokens.
     - role: branch
       ref: "refs/heads/*"
+      read: [state, platform/oci, platform/oci_read]
+  # The replica VM logs in with AppRole "luz" (make vault-approle-secret PROJECT=luz) and reads only kv/luz/app.
+  approle: true
+  approle_read: [app]
   # What scripts/seed.sh fills and the bootstrap check expects, per path under kv/luz/.
+  # kv/luz/platform/* (oci, oci_ci, oci_read) is written by stacks/oci-spaces, not seeded.
   secrets:
     providers:
-      - cloudflare_api_token      # Cloudflare Tunnel: Edit, Workers Scripts: Edit
-      - cloudflare_account_id
       - github_mirror_token       # the fine-grained PAT GitLab's push mirror uses (Contents RW on luz only)
-      - vpc_service_id            # the Workers VPC Service of the tunnel (created once, README step 8)
     app:
-      - workers_subdomain         # luz.<this>.workers.dev
       - allowed_emails            # who may sign in from outside, comma separated
-      - google_client_id          # the Google OAuth client of the sign-in in the Worker (worker/src/auth.js)
+      - google_client_id          # the Google OAuth client of the replica's oauth2-proxy
       - google_client_secret
-      - session_secret            # signs the session cookie: 32+ random characters (openssl rand -hex 32)
+      - session_secret            # oauth2-proxy's cookie secret: 32+ random characters (openssl rand -hex 32)
+      - sync_secret               # HMAC key luz-sync signs its pushes with (generated, below)
+      - ghcr_pull_token           # classic PAT, read:packages only: the VM pulls the private luz image
     state:
       - passphrase                # state and plan encryption
       - s3_access_key             # the platform's state bucket (OCI Object Storage, S3 API)
@@ -29,3 +36,13 @@ vault:
       - bucket
       - namespace
       - region
+  # Keys seed.sh creates itself when missing: 32 random bytes as 64 hex characters, no trailing newline.
+  generate:
+    app: [sync_secret]
+# The OCI space stacks/oci-spaces creates (laptop apply): compartment "luz" with Always Free quotas, its own VCN and
+# public subnet, an OCI Bastion, and the CI users luz-ci (manages the compartment) and luz-ci-read (reads it).
+# Facts and keys go to kv/luz/platform/{oci,oci_ci,oci_read}. luz's infra/oci creates the VM, its NSGs and IP.
+oci:
+  vcn_cidr: 10.31.0.0/16
+  shape: VM.Standard.E2.1.Micro     # the tenancy's second micro (Vault has the first); A1 belongs to QuantumOps
+  boot_volume_gb: 47                # QuantumOps 100 + Vault 50 + luz 47 = 197 of the free 200 GB

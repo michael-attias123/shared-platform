@@ -12,6 +12,7 @@ Admin ──OCI Bastion──> SSH (port 22 is never open to the internet)
 |---|---|
 | [`stacks/oci-foundation/`](stacks/oci-foundation/) | The OpenTofu state bucket every stack uses and the tenancy's $1 budget with its alerts (taken over from QuantumOps' `oci.sh`). Laptop-only |
 | [`stacks/vault-server/`](stacks/vault-server/) | Compartment `platform`, VCN, `VM.Standard.E2.1.Micro` (Always Free), reserved IP (its [sslip.io](https://sslip.io) name needs no domain), KMS unseal key, snapshot bucket, Bastion |
+| [`stacks/oci-spaces/`](stacks/oci-spaces/) | An OCI space per project that declares `oci:`: compartment with Always Free quotas, its own VCN and subnet, Bastion, scoped CI users; facts and keys to `kv/<project>/platform/oci*`. Laptop-only |
 | [`stacks/vault-config/`](stacks/vault-config/) | Vault as code: KV store, audit log, rate limits, admin login with TOTP MFA, GitHub Actions / Kubernetes / AppRole auth, one project per [`projects/*.yaml`](projects/), the platform's own CI roles |
 | [`stacks/github/`](stacks/github/) | Branch protection for this repo and the `VAULT_ADDR` Actions variable |
 

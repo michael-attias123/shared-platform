@@ -43,12 +43,15 @@ variable "github" {
       ref         the git ref the job runs on; a glob (refs/pull/*) is allowed. Null: any ref.
       role        a suffix, so one repo can have several roles (main, pr). Null: none.
       write       KV sub-paths under kv/<name>/ the role may also write (e.g. generated).
+      read        KV sub-paths under kv/<name>/ the role may read (e.g. [state, platform/oci]). Null: all of
+                  kv/<name>/*. Set it on roles any branch can use, so they never get write-capable tokens.
   EOT
   type = list(object({
     repository = string
     ref        = optional(string)
     role       = optional(string)
     write      = optional(list(string), [])
+    read       = optional(list(string))
   }))
   default = []
 
@@ -59,6 +62,10 @@ variable "github" {
   validation {
     condition     = alltrue(flatten([for g in var.github : [for w in g.write : can(regex("^[a-z0-9][a-z0-9_-]*$", w)) && w != "platform"]]))
     error_message = "github[].write lists sub-path names under kv/<name>/; platform/ is written by the platform only."
+  }
+  validation {
+    condition     = alltrue(flatten([for g in var.github : [for r in coalesce(g.read, []) : can(regex("^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$", r))]]))
+    error_message = "github[].read lists sub-paths under kv/<name>/, e.g. state or platform/oci."
   }
 }
 
@@ -85,6 +92,17 @@ variable "approle" {
   default     = false
 }
 
+variable "approle_read" {
+  description = "KV sub-paths under kv/<name>/ the AppRole may read (e.g. [app]). Null: all of kv/<name>/*."
+  type        = list(string)
+  default     = null
+
+  validation {
+    condition     = alltrue([for r in coalesce(var.approle_read, []) : can(regex("^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$", r))])
+    error_message = "approle_read lists sub-paths under kv/<name>/, e.g. app."
+  }
+}
+
 variable "approle_mount" {
   description = "AppRole mount path."
   type        = string
@@ -102,9 +120,47 @@ locals {
     join("-", compact([var.name, replace(g.repository, "/", "-"), g.role])) => g
   }
   writers = { for name, g in local.github_roles : name => g if length(g.write) > 0 }
+  # Roles with a read list get their own read policy instead of <name>-read.
+  narrow_readers = { for name, g in local.github_roles : name => g.read if g.read != null }
 
-  # Attached to every machine login of the project.
+  # Attached to every machine login of the project that reads all of kv/<name>/*.
   machine_policies = concat([vault_policy.read.name], vault_policy.shared[*].name)
+  # A login with a read list gets that list's policy, plus the declared shared credentials.
+  github_read_policies = {
+    for name, g in local.github_roles : name => (
+      g.read == null ? local.machine_policies : concat([vault_policy.role_read[name].name], vault_policy.shared[*].name)
+    )
+  }
+  approle_policies = var.approle_read == null ? local.machine_policies : concat(vault_policy.approle_read[*].name, vault_policy.shared[*].name)
+}
+
+# Read access to the listed sub-paths only: kv/<name>/<p> and everything under it.
+resource "vault_policy" "role_read" {
+  for_each = local.narrow_readers
+  name     = "${each.key}-read"
+  policy = join("\n", [for r in each.value : <<-EOT
+    path "${var.kv_mount}/data/${var.name}/${r}" {
+      capabilities = ["read"]
+    }
+    path "${var.kv_mount}/data/${var.name}/${r}/*" {
+      capabilities = ["read"]
+    }
+  EOT
+  ])
+}
+
+resource "vault_policy" "approle_read" {
+  count = var.approle && var.approle_read != null ? 1 : 0
+  name  = "${var.name}-approle-read"
+  policy = join("\n", [for r in var.approle_read : <<-EOT
+    path "${var.kv_mount}/data/${var.name}/${r}" {
+      capabilities = ["read"]
+    }
+    path "${var.kv_mount}/data/${var.name}/${r}/*" {
+      capabilities = ["read"]
+    }
+  EOT
+  ])
 }
 
 resource "vault_policy" "read" {
@@ -184,7 +240,7 @@ resource "vault_jwt_auth_backend_role" "github" {
     { repository = each.value.repository },
     each.value.ref == null ? {} : { ref = each.value.ref },
   )
-  token_policies = concat(local.machine_policies, try([vault_policy.role_write[each.key].name], []))
+  token_policies = concat(local.github_read_policies[each.key], try([vault_policy.role_write[each.key].name], []))
   token_ttl      = 900
   token_max_ttl  = 900
 }
@@ -193,7 +249,7 @@ resource "vault_approle_auth_backend_role" "this" {
   count          = var.approle ? 1 : 0
   backend        = var.approle_mount
   role_name      = var.name
-  token_policies = local.machine_policies
+  token_policies = local.approle_policies
   token_ttl      = 3600
   token_max_ttl  = 14400
   secret_id_ttl  = 7776000 # 90 days; issue a new one with make vault-approle-secret
@@ -224,6 +280,11 @@ output "approle" {
   value       = var.approle ? var.name : null
 }
 
+output "approle_policies" {
+  description = "The AppRole's policies (empty if none)."
+  value       = var.approle ? local.approle_policies : []
+}
+
 output "github_role_details" {
   description = "Each GitHub role's bound claims and policies (for the tests and the plan review)."
   value = {
@@ -241,5 +302,7 @@ output "policies" {
     { (vault_policy.read.name) = vault_policy.read.policy, (vault_policy.write.name) = vault_policy.write.policy },
     { for p in vault_policy.shared : p.name => p.policy },
     { for k, p in vault_policy.role_write : p.name => p.policy },
+    { for k, p in vault_policy.role_read : p.name => p.policy },
+    { for p in vault_policy.approle_read : p.name => p.policy },
   )
 }
