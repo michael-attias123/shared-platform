@@ -152,3 +152,20 @@ run "subnet_outside_vault_vcn_is_refused" {
   }
   expect_failures = [check.space_declarations]
 }
+
+run "run_command_for_own_instances_only" {
+  command = apply
+
+  assert {
+    condition     = oci_identity_dynamic_group.instances["luz"].matching_rule == "ALL {instance.compartment.id = 'ocid1.compartment.oc1..test'}"
+    error_message = "The dynamic group holds only the space's instances."
+  }
+  assert {
+    condition     = oci_identity_policy.instances["luz"].statements == tolist(["Allow dynamic-group luz-instances to use instance-agent-command-execution-family in compartment id ocid1.compartment.oc1..test where request.instance.id = target.instance.id"])
+    error_message = "A VM fetches only its own Run Commands, and nothing else."
+  }
+  assert {
+    condition     = !anytrue([for k, p in oci_identity_policy.ci : anytrue([for s in p.statements : strcontains(s, "instance-agent-command")])])
+    error_message = "No CI user can create Run Commands."
+  }
+}

@@ -113,6 +113,8 @@ creates, per project:
 - a public subnet of Vault's VCN, in its own compartment with its own route table and an outbound-only security
   list (the region allows two VCNs, both taken), and an OCI Bastion on it. Vault takes SSH only from its own
   subnet, so a space reaches nothing of Vault's but the public 443;
+- dynamic group `<project>-instances` (the compartment's VMs) allowed to fetch its own OCI Run Commands, which only
+  tenancy admins can create; the VM also needs the Run Command agent plugin enabled;
 - two API-key-only users: `<project>-ci` manages instances, volumes, NSGs and public IPs in the compartment;
   `<project>-ci-read` reads it (give that one to branch or PR plans);
 - in Vault: `kv/<project>/platform/oci` (compartment, subnet and its range, VCN, AD, region, shape, Bastion, both users' OCIDs

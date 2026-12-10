@@ -112,3 +112,28 @@ resource "oci_identity_api_key" "ci" {
     }
   }
 }
+
+# The space's own instances, for OCI Run Command: the agent on a VM fetches the commands an admin created for that
+# VM and returns their output. Creating commands takes instance-agent-command-family, which neither CI user has
+# (instance-family doesn't include it), so only tenancy admins can run anything on the VM this way.
+resource "oci_identity_dynamic_group" "instances" {
+  for_each = local.spaces
+
+  compartment_id = var.tenancy_ocid
+  name           = "${each.key}-instances"
+  description    = "Instances in compartment ${each.key}"
+  matching_rule  = "ALL {instance.compartment.id = '${oci_identity_compartment.space[each.key].id}'}"
+  freeform_tags  = local.tags
+}
+
+resource "oci_identity_policy" "instances" {
+  for_each = local.spaces
+
+  compartment_id = var.tenancy_ocid
+  name           = "${each.key}-instances"
+  description    = "What instances in compartment ${each.key} may do: fetch their own Run Commands"
+  statements = [
+    "Allow dynamic-group ${oci_identity_dynamic_group.instances[each.key].name} to use instance-agent-command-execution-family in compartment id ${oci_identity_compartment.space[each.key].id} where request.instance.id = target.instance.id",
+  ]
+  freeform_tags = local.tags
+}
