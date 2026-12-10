@@ -48,7 +48,7 @@ run "luz_space" {
     condition = oci_limits_quota.always_free["luz"].statements == tolist([
       "zero compute-core quotas in compartment luz",
       "set compute-core quota standard-e2-micro-core-count to 1 in compartment luz",
-      "set block-storage quota total-storage-gb to 47 in compartment luz",
+      "set block-storage quota total-storage-gb to 50 in compartment luz",
     ])
     error_message = "The quota allows one micro core and the declared boot volume, after zeroing all compute (order matters)."
   }

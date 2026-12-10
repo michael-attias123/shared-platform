@@ -22,7 +22,7 @@ locals {
     for name, p in local.projects : name => {
       subnet_cidr    = p.oci.subnet_cidr
       shape          = try(p.oci.shape, "VM.Standard.E2.1.Micro")
-      boot_volume_gb = try(p.oci.boot_volume_gb, 47)
+      boot_volume_gb = try(p.oci.boot_volume_gb, 50)
       # DNS labels: letters and digits only, 15 at most.
       dns_label = substr(replace(name, "-", ""), 0, 15)
     } if try(p.oci, null) != null
@@ -56,6 +56,11 @@ check "space_declarations" {
     # Always Free block storage is 200 GB: QuantumOps 100 + Vault 50 leave 50.
     condition     = sum(concat([0], [for n, s in local.spaces : s.boot_volume_gb])) <= 50
     error_message = "projects/*.yaml: oci.boot_volume_gb adds up to more than the 50 GB of Always Free block storage left."
+  }
+  assert {
+    # OCI refuses a smaller boot volume at LaunchInstance.
+    condition     = alltrue([for n, s in local.spaces : s.boot_volume_gb >= 50])
+    error_message = "projects/*.yaml: oci.boot_volume_gb must be at least 50 (OCI's minimum boot volume)."
   }
   assert {
     condition = alltrue([
