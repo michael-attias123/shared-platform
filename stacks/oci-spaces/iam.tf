@@ -1,7 +1,9 @@
 # Two API-key-only users per space, each in its own group:
 #   <name>-ci       the project's main-branch CI: creates and changes the VM, its volumes, NSGs and public IP.
 #                   It can use its subnet (attach VNICs) but not create or change subnets, routes or gateways.
-#                   Its NSGs sit on Vault's VCN, which takes "use vcns" there: attach only, no changes to the VCN.
+#                   Its NSGs sit on Vault's VCN: creating or deleting one takes VCN_ATTACH / VCN_DETACH there, which
+#                   only "manage vcns" grants, so it gets manage limited to exactly those two permissions
+#                   (no VCN_UPDATE, VCN_DELETE or VCN_CREATE) on top of "use vcns" (read).
 #   <name>-ci-read  branch plans: reads the compartment, changes nothing.
 # The policies sit on the tenancy and name compartments by OCID, so renaming one can't widen them.
 
@@ -18,7 +20,10 @@ locals {
           "manage network-security-groups in compartment id %s",
           "use virtual-network-family in compartment id %s",
         ]
-        platform_statements = ["use vcns in compartment id %s"]
+        platform_statements = [
+          "use vcns in compartment id %s",
+          "manage vcns in compartment id %s where any {request.permission = 'VCN_ATTACH', request.permission = 'VCN_DETACH'}",
+        ]
       }
       "${name}-ci-read" = {
         project             = name
