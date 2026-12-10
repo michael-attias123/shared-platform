@@ -32,7 +32,7 @@ vault:
 oci:                                      # optional: an OCI space (stacks/oci-spaces, see "4. An OCI space")
   subnet_cidr: 10.30.2.0/24          # a /24 inside Vault's VCN (10.30.0.0/16), not 10.30.1.0/24 (Vault's)
   shape: VM.Standard.E2.1.Micro
-  boot_volume_gb: 47
+  boot_volume_gb: 50                    # OCI's minimum boot volume
 ```
 After the merge, the vault-config stack applies it: `make plan/apply STACK=vault-config` from the laptop
 until SP4 moves that to CI. A file can't grant a role to another account's repo or to an unknown cluster:

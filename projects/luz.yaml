@@ -45,4 +45,4 @@ vault:
 oci:
   subnet_cidr: 10.30.2.0/24        # inside Vault's VCN (10.30.0.0/16), next to Vault's 10.30.1.0/24
   shape: VM.Standard.E2.1.Micro     # the tenancy's second micro (Vault has the first); A1 belongs to QuantumOps
-  boot_volume_gb: 47                # QuantumOps 100 + Vault 50 + luz 47 = 197 of the free 200 GB
+  boot_volume_gb: 50                # OCI's minimum; QuantumOps 100 + Vault 50 + luz 50 = all 200 free GB
