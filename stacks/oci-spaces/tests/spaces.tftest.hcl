@@ -77,13 +77,13 @@ run "ci_users_are_scoped" {
     condition = alltrue([
       for k, p in oci_identity_policy.ci : alltrue([
         for s in p.statements :
-        endswith(s, "in compartment id ocid1.compartment.oc1..test") || s == "Allow group ${k} to use vcns in compartment id ocid1.compartment.oc1..platform"
+        endswith(s, "in compartment id ocid1.compartment.oc1..test") || contains(["Allow group luz-ci to use vcns in compartment id ocid1.compartment.oc1..platform", "Allow group luz-ci to manage vcns in compartment id ocid1.compartment.oc1..platform where any {request.permission = 'VCN_ATTACH', request.permission = 'VCN_DETACH'}"], s)
       ])
     ])
     error_message = "Every CI statement is limited to the space's compartment, except attaching to Vault's VCN."
   }
   assert {
-    condition     = contains(oci_identity_policy.ci["luz-ci"].statements, "Allow group luz-ci to use vcns in compartment id ocid1.compartment.oc1..platform")
+    condition     = alltrue([for s in ["Allow group luz-ci to use vcns in compartment id ocid1.compartment.oc1..platform", "Allow group luz-ci to manage vcns in compartment id ocid1.compartment.oc1..platform where any {request.permission = 'VCN_ATTACH', request.permission = 'VCN_DETACH'}"] : contains(oci_identity_policy.ci["luz-ci"].statements, s)])
     error_message = "The main CI user can attach NSGs to Vault's VCN."
   }
   assert {
@@ -91,7 +91,7 @@ run "ci_users_are_scoped" {
     error_message = "The branch user only reads."
   }
   assert {
-    condition     = !anytrue([for s in oci_identity_policy.ci["luz-ci"].statements : strcontains(s, "manage virtual-network-family") || strcontains(s, "all-resources") || strcontains(s, "manage vcns") || strcontains(s, "manage subnets")])
+    condition     = !anytrue([for s in oci_identity_policy.ci["luz-ci"].statements : strcontains(s, "manage virtual-network-family") || strcontains(s, "all-resources") || (strcontains(s, "manage vcns") && !endswith(s, "where any {request.permission = 'VCN_ATTACH', request.permission = 'VCN_DETACH'}")) || strcontains(s, "manage subnets")])
     error_message = "The main CI user can't change the platform's network or anything beyond its VM."
   }
   assert {
