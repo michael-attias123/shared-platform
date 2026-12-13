@@ -1,5 +1,6 @@
 # luz, the course calendar: github.com/michael-attias123/luz (a mirror of the organisation's GitLab, which is the source).
-# Outside access: a read-only replica on OCI (luz's infra/oci, in the space under `oci:` below), fed by luz-sync.
+# Outside access: a read-only replica on OCI (luz's infra/oci, in the space under `oci:` below), fed by luz-sync,
+# reached at luz.pages.dev: a Cloudflare Pages function that passes requests to the VM (luz's pages/, pages.yml).
 # The Cloudflare tunnel and Worker are gone (luz MR 30); their old values in kv/luz are deleted by hand once
 # luz no longer reads them.
 repo: michael-attias123/luz
@@ -22,6 +23,8 @@ vault:
   secrets:
     providers:
       - github_mirror_token       # the fine-grained PAT GitLab's push mirror uses (Contents RW on luz only)
+      - cloudflare_api_token      # pages.yml on main: Account > Cloudflare Pages: Edit, nothing else
+      - cloudflare_account_id     # the account the Pages project luz lives in
     app:
       - allowed_emails            # who may sign in from outside, comma separated
       - google_client_id          # the Google OAuth client of the replica's oauth2-proxy
